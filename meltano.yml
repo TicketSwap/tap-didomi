@@ -1,0 +1,46 @@
+version: 1
+send_anonymous_usage_stats: false
+project_id: tap-didomi
+default_environment: test
+environments:
+- name: test
+plugins:
+  extractors:
+  - name: tap-didomi
+    namespace: tap_didomi
+    pip_url: -e .
+    capabilities:
+    - catalog
+    - discover
+    - about
+    - stream-maps
+    - structured-logging
+    settings:
+    - name: api_key
+      kind: string
+      label: API Key
+      description: Didomi private API key (Console > Settings > Private API keys).
+      sensitive: true
+    - name: api_secret
+      kind: string
+      label: API Secret
+      description: Secret belonging to the private API key.
+      sensitive: true
+    - name: organization_id
+      kind: string
+      label: Organization ID
+      description: Didomi organization ID, sent as `organization_id`.
+    - name: api_url
+      kind: string
+      label: API URL
+      description: Base URL, defaults to `https://api.didomi.io/v1`.
+    - name: page_size
+      kind: integer
+      label: Page Size
+      description: Records per request on offset-paginated endpoints (max 100).
+    settings_group_validation:
+    - [api_key, api_secret, organization_id]
+  loaders:
+  - name: target-jsonl
+    variant: andyh1203
+    pip_url: target-jsonl
