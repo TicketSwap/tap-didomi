@@ -49,8 +49,13 @@ class TotalOffsetPaginator(OffsetPaginator):
 class DidomiStream(RESTStream):
     """Full-table stream over an offset-paginated Didomi list endpoint."""
 
-    primary_keys = ("id",)
+    primary_keys: tuple[str, ...] = ("id",)
     records_jsonpath = "$.data[*]"
+
+    @property
+    def emit_activate_version_messages(self) -> bool:
+        """Full snapshots, so targets can drop rows Didomi no longer returns."""
+        return True
 
     @property
     def url_base(self) -> str:  # noqa: D102
@@ -75,7 +80,15 @@ class DidomiStream(RESTStream):
 
 CONSENTS = th.ObjectType(
     th.Property("purposes", th.ArrayType(th.ObjectType(additional_properties=True))),
-    th.Property("vendors", th.ObjectType(additional_properties=True)),
+    th.Property(
+        "vendors",
+        th.ObjectType(
+            th.Property("enabled", th.ArrayType(th.StringType)),
+            th.Property("disabled", th.ArrayType(th.StringType)),
+            th.Property("enabled_li", th.ArrayType(th.StringType)),
+            th.Property("disabled_li", th.ArrayType(th.StringType)),
+        ),
+    ),
     th.Property("channels", th.ArrayType(th.ObjectType(additional_properties=True))),
     th.Property("tcfcs", th.StringType),
     th.Property("updated_at", th.DateTimeType),
@@ -84,12 +97,14 @@ CONSENTS = th.ObjectType(
 
 
 class ConsentUsersStream(DidomiStream):
-    """Latest consent state per user; cursor-paginated in pages of 100."""
+    """Latest consent state per user and regulation, cursor-paginated by 100."""
 
     name = "consent_users"
     path = "/consents/users"
+    primary_keys = ("id", "regulation")
     schema = th.PropertiesList(
         th.Property("id", th.StringType, required=True),
+        th.Property("regulation", th.StringType, required=True),
         th.Property("organization_user_id", th.StringType),
         th.Property("organization_user_id_type", th.StringType),
         th.Property("organization_id", th.StringType),
@@ -100,18 +115,24 @@ class ConsentUsersStream(DidomiStream):
         th.Property("phone", th.StringType),
         th.Property("country", th.StringType),
         th.Property("last_seen_country", th.StringType),
-        th.Property("metadata", th.ObjectType(additional_properties=True)),
-        th.Property("api_metadata", th.ObjectType(additional_properties=True)),
+        th.Property("metadata", th.ObjectType(th.Property("country", th.StringType))),
         th.Property("consents", CONSENTS),
-        th.Property("iab", th.ObjectType(additional_properties=True)),
     ).to_dict()
+
+    @property
+    def partitions(self) -> list[dict]:  # noqa: D102
+        return [{"regulation": r} for r in self.config["regulations"]]
+
+    def post_process(self, row, context=None):  # noqa: ANN001, ANN201, D102
+        return {**row, "regulation": context["regulation"]}
 
     def get_new_paginator(self) -> BaseAPIPaginator:  # noqa: D102
         return JSONPathPaginator("$.cursor")
 
-    def get_url_params(self, context, next_page_token):  # noqa: ANN001, ANN201, ARG002, D102
+    def get_url_params(self, context, next_page_token):  # noqa: ANN001, ANN201, D102
         return {
             "organization_id": self.config["organization_id"],
+            "regulation": context["regulation"],
             "$cursor": next_page_token,
         }
 
@@ -189,6 +210,12 @@ class TapDidomi(Tap):
             "api_url", th.StringType(nullable=False), default="https://api.didomi.io/v1"
         ),
         th.Property("page_size", th.IntegerType(nullable=False), default=100),
+        th.Property(
+            "regulations",
+            th.ArrayType(th.StringType),
+            default=["gdpr"],
+            description="Didomi regulations to pull consent for, e.g. gdpr, cpra.",
+        ),
     ).to_dict()
 
     def discover_streams(self) -> list[DidomiStream]:  # noqa: D102
