@@ -38,6 +38,10 @@ plugins:
       kind: integer
       label: Page Size
       description: Records per request on offset-paginated endpoints (max 100).
+    - name: regulations
+      kind: array
+      label: Regulations
+      description: Didomi regulations to pull consent for, e.g. `gdpr`, `cpra`. Defaults to `["gdpr"]`.
     settings_group_validation:
     - [api_key, api_secret, organization_id]
   loaders:
